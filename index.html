@@ -41,25 +41,33 @@ nav button{border:0;background:none}nav .on{background:var(--ink);color:var(--bg
 <body>
 <header><h1>Hanny Multibiz LLP</h1><span class="today" id="today"></span></header>
 <main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script>
 const day=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const fresh=()=>({day:day(),stock:[
- {id:1,shop:'s1',model:'iPhone 13 128GB',type:'Refurbished',qty:6},
- {id:2,shop:'s1',model:'Samsung Galaxy A55',type:'New',qty:10},
- {id:3,shop:'s2',model:'Redmi Note 13',type:'New',qty:15}],requests:[]});
-let db={user:{},mode:'',shops:{
- s1:{shop:'Sample Mobile Hub',name:'Ravi',phone:'00000 00001',city:'Ahmedabad',address:'Sample address 1'},
- s2:{shop:'Demo Phone Point',name:'Meena',phone:'00000 00002',city:'Surat',address:'Sample address 2'}},...fresh()};
-try{db=JSON.parse(localStorage.getItem('mandi'))||db}catch(e){}
+const sb=supabase.createClient('https://wmfmdcgmyqujgdyrctkf.supabase.co','sb_publishable_jAni-FtenFHlYKBc8Rn63A_-0qGMRBW');
+let db={user:{},mode:'',shops:{},stock:[],requests:[]},me=null,loading=true,working=false;
+const run=async q=>{const {data,error}=await q;if(error)throw error;return data};
+async function load(){
+ if(!me)return;
+ const [p,st,rq]=await Promise.all(['profiles','stock','requests'].map(t=>run(sb.from(t).select('*').order('id'))));
+ const own=p.find(x=>x.id===me);
+ if(own){db.user=own;db.mode=own.mode||''}
+ db.shops=Object.fromEntries(p.filter(x=>x.shop).map(x=>[x.id,x]));
+ db.stock=st.map(x=>({...x,shop:x.seller}));
+ db.requests=rq.map(r=>({...r,shop:r.seller,by:r.buyer,buyer:r.buyer_name,phone:r.buyer_phone}));
+ if(open&&!db.shops[open])open=null;
+}
+const fail=e=>alert(e.message||'Something went wrong. Please try again.');
+const refresh=()=>load().then(render).catch(fail);
+const saveProfile=()=>run(sb.from('profiles').upsert({...db.user,id:me,mode:db.mode}));
 let theme='light';
 try{theme=localStorage.getItem('theme')||'light'}catch(e){}
 document.documentElement.dataset.theme=theme;
 let open=null,editing=null,view='',tab='home',adding=false,filter='All';
-const save=()=>{try{localStorage.setItem('mandi',JSON.stringify(db))}catch(e){}};
-const ready=m=>db.user.name&&(m==='buyer'||db.user.shop);
+const ready=m=>db.user.phone&&(m==='buyer'||db.user.shop);
 
-function setMode(m){editing=null;open=null;tab='home';adding=false;if(ready(m)){db.mode=m;view=''}else view=m;render()}
+function setMode(m){editing=null;open=null;tab='home';adding=false;if(ready(m)){db.mode=m;view='';saveProfile().catch(fail)}else view=m;render()}
 
 function details(m){
  const keys={name:'Your name',phone:'Phone number',city:'City',...(m==='seller'?{shop:'Shop name',address:'Shop address'}:{})};
@@ -74,8 +82,8 @@ const step=st=>`<div class="step"><i></i><b></b><i class="${st==='Pending'?'wait
 
 function seller(){
  const e=db.stock.find(x=>x.id===editing)||{};
- const mine=db.stock.filter(x=>x.shop==='me');
- const reqs=db.requests.filter(r=>r.shop==='me');
+ const mine=db.stock.filter(x=>x.shop===me);
+ const reqs=db.requests.filter(r=>r.shop===me);
  const wait=reqs.filter(r=>r.status==='Pending').length;
  if(tab==='requests')return `<h2>Requests from buyers</h2>`+(reqs.map(r=>`<div class="box">${head(`${r.qty} × ${esc(r.model)}`,r.status)}<p>${esc(r.buyer)}, ${esc(r.phone)}</p>${r.status==='Pending'?`<div class="row" style="margin-top:12px"><button data-a="Rejected" data-id="${r.id}">Reject</button><button class="main" style="flex:1" data-a="Accepted" data-id="${r.id}">Accept request</button></div>`:''}</div>`).join('')||empty('New requests will show up here.'));
  return `<div class="hero"><p>Your stock today</p><div class="big">${mine.reduce((t,x)=>t+x.qty,0)}<small>pieces</small></div><div class="row"><button data-a="add">Add phone</button><button data-a="tab" data-id="requests">Requests (${wait})</button></div></div>`+
@@ -88,7 +96,7 @@ function seller(){
 }
 
 function buyer(){
- const mine=db.requests.filter(r=>r.by==='me');
+ const mine=db.requests.filter(r=>r.by===me);
  if(tab==='requests')return `<h2>My requests</h2>`+(mine.map(r=>`<div class="box">${head(`${r.qty} × ${esc(r.model)}`,r.status)}<p>${esc(db.shops[r.shop].shop)}</p>${step(r.status)}</div>`).join('')||empty('Open a shop to send your first request.'));
  const shops=Object.entries(db.shops);
  if(!open){
@@ -104,70 +112,83 @@ function buyer(){
 
 function profile(m){
  const u=db.user,o=m==='seller'?'buyer':'seller';
- return `<h2>Profile</h2><div class="box"><h3>${esc(u.name)}</h3><p>${esc(u.phone)}, ${esc(u.city)}</p>${m==='seller'?`<p>${esc(u.shop)}, ${esc(u.address)}</p>`:''}</div><div class="box row"><h3>Theme</h3><div class="chips" style="margin:0">${['light','dark'].map(t=>`<button class="${theme===t?'on':''}" data-a="theme" data-id="${t}" aria-pressed="${theme===t}">${t==='light'?'White':'Dark'}</button>`).join('')}</div></div><form><button type="button" data-a="edituser">Edit details</button><button type="button" class="main" data-a="mode" data-id="${o}">Switch to ${o}</button></form>`;
+ return `<h2>Profile</h2><div class="box"><h3>${esc(u.name)}</h3><p>${esc(u.phone)}, ${esc(u.city)}</p>${m==='seller'?`<p>${esc(u.shop)}, ${esc(u.address)}</p>`:''}</div><div class="box row"><h3>Theme</h3><div class="chips" style="margin:0">${['light','dark'].map(t=>`<button class="${theme===t?'on':''}" data-a="theme" data-id="${t}" aria-pressed="${theme===t}">${t==='light'?'White':'Dark'}</button>`).join('')}</div></div><form><button type="button" data-a="edituser">Edit details</button><button type="button" class="main" data-a="mode" data-id="${o}">Switch to ${o}</button><button type="button" data-a="signout">Sign out</button></form>`;
 }
 
 function render(){
- if(db.day!==day()){Object.assign(db,fresh());editing=null}
  document.getElementById('today').textContent='Today only: '+new Date().toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
  const m=db.mode;
+ if(!me){document.getElementById('app').innerHTML=loading?empty('Loading…'):`<div class="hero"><div class="big">Phones, listed fresh every day.</div><form><button type="button" data-a="login">Continue with Google</button></form></div>`;return}
  document.getElementById('app').innerHTML=view?details(view)+(m?'<p><button data-a="back">Cancel</button></p>':''):
  !m?`<div class="hero"><div class="big">Phones, listed fresh every day.</div><form><button data-a="mode" data-id="buyer" type="button">I want to buy</button><button data-a="mode" data-id="seller" type="button">I want to sell</button></form></div>`:
  (tab==='profile'?profile(m):m==='seller'?seller():buyer())+
  `<nav>${[['home',m==='seller'?'Stock':'Shops'],['requests','Requests'],['profile','Profile']].map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="tab" data-id="${k}">${l}</button>`).join('')}</nav>`;
- save();
 }
 
-document.addEventListener('click',ev=>{
- const b=ev.target.closest('[data-a]');if(!b)return;
- if(db.day!==day())return render();
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-a]');if(!b||working)return;
  const a=b.dataset.a,id=b.dataset.id,n=+id;
- if(a==='mode')return setMode(id);
- if(a==='back')view='';
- if(a==='theme'){theme=id;document.documentElement.dataset.theme=id;try{localStorage.setItem('theme',id)}catch(e){}}
- if(a==='tab'){tab=id;open=null;adding=false;editing=null}
- if(a==='add')adding=true;
- if(a==='cancel'){adding=false;editing=null}
- if(a==='filter')filter=id;
- if(a==='edituser')view=db.mode;
- if(a==='shop'){open=open===id?null:id;filter='All'}
- if(a==='edit')editing=n;
- if(a==='del'){db.stock=db.stock.filter(x=>x.id!==n);editing=null}
- if(a==='Accepted'||a==='Rejected'){
-  const r=db.requests.find(x=>x.id===n),s=db.stock.find(x=>x.id===r.item);
-  if(a==='Accepted'){
-   if(!s||s.qty<r.qty)return alert('Not enough stock for this request.');
-   s.qty-=r.qty;
+ working=true;
+ try{
+  if(a==='login')await run(sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin}}));
+  else if(a==='signout'){await sb.auth.signOut();location.reload()}
+  else if(a==='mode')setMode(id);
+  else{
+   if(a==='back')view='';
+   if(a==='theme'){theme=id;document.documentElement.dataset.theme=id;try{localStorage.setItem('theme',id)}catch(e){}}
+   if(a==='tab'){tab=id;open=null;adding=false;editing=null;await load()}
+   if(a==='add')adding=true;
+   if(a==='cancel'){adding=false;editing=null}
+   if(a==='filter')filter=id;
+   if(a==='edituser')view=db.mode;
+   if(a==='shop'){open=open===id?null:id;filter='All';await load()}
+   if(a==='edit')editing=n;
+   if(a==='del'){await run(sb.from('stock').delete().eq('id',n));editing=null;await load()}
+   if(a==='Accepted'||a==='Rejected'){
+    try{await run(sb.rpc('respond',{p_id:n,p_accept:a==='Accepted'}))}finally{await load()}
+   }
+   render();
   }
-  r.status=a;
- }
- render();
+ }catch(e){fail(e);render()}
+ working=false;
 });
 
-document.addEventListener('submit',ev=>{
+document.addEventListener('submit',async ev=>{
  ev.preventDefault();
- if(db.day!==day())return render();
+ if(working)return;
  const f=ev.target,d=Object.fromEntries(new FormData(f));
- if(f.dataset.f==='profile'){
-  Object.assign(db.user,d);
-  if(db.user.shop)db.shops.me={...db.user};
-  db.mode=f.dataset.m;view='';
- }
- if(f.dataset.f==='stock'){
-  const item={model:d.model,type:d.type,qty:+d.qty};
-  const old=db.stock.find(x=>x.id===editing);
-  old?Object.assign(old,item):db.stock.push({id:Date.now(),shop:'me',...item});
-  editing=null;adding=false;
- }
- if(f.dataset.f==='req'){
-  const s=db.stock.find(x=>x.id===+f.dataset.id);
-  db.requests.push({id:Date.now(),item:s.id,shop:s.shop,model:s.model,qty:+d.qty,by:'me',buyer:db.user.name,phone:db.user.phone,status:'Pending'});tab='requests';open=null;
- }
- render();
+ working=true;
+ try{
+  if(f.dataset.f==='profile'){
+   Object.assign(db.user,d);db.mode=f.dataset.m;
+   await saveProfile();view='';
+  }
+  if(f.dataset.f==='stock'){
+   const item={model:d.model,type:d.type,qty:+d.qty};
+   await run(editing?sb.from('stock').update(item).eq('id',editing):sb.from('stock').insert(item));
+   editing=null;adding=false;
+  }
+  if(f.dataset.f==='req'){
+   await run(sb.rpc('send_request',{p_stock:+f.dataset.id,p_qty:+d.qty}));
+   tab='requests';open=null;
+  }
+  await load();render();
+ }catch(e){fail(e)}
+ working=false;
 });
 
 document.addEventListener('input',ev=>{if(ev.target.id==='find')document.querySelectorAll('.shop').forEach(c=>c.hidden=!c.dataset.s.includes(ev.target.value.toLowerCase()))});
-setInterval(()=>{if(db.day!==day())render()},30000);
+const busy=()=>working||adding||editing||view||document.activeElement.matches('input,select')||document.getElementById('find')?.value;
+setInterval(()=>{if(me&&!busy()&&!document.hidden)refresh()},20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy())refresh()});
+sb.auth.onAuthStateChange((e,session)=>setTimeout(()=>{
+ const id=session?.user.id||null;
+ if(id===me&&!loading)return;
+ me=id;loading=false;
+ if(!me)return render();
+ db.user={name:session.user.user_metadata.full_name||''};
+ refresh();
+}));
 render();
 </script>
 </body>
