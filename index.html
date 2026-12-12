@@ -118,7 +118,7 @@ function profile(m){
 function render(){
  document.getElementById('today').textContent='Today only: '+new Date().toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
  const m=db.mode;
- if(!me){document.getElementById('app').innerHTML=loading?empty('Loading…'):`<div class="hero"><div class="big">Phones, listed fresh every day.</div><form><button type="button" data-a="login">Continue with Google</button></form></div>`;return}
+ if(!me){document.getElementById('app').innerHTML=loading?empty('Loading…'):`<div class="hero"><div class="big">Phones, listed fresh every day.</div><form><button type="button" data-a="login">Continue with Google</button></form></div><p style="margin-top:16px">Hanny Multibiz LLP lets shop owners list new and refurbished mobile phones for the day, and lets buyers request them. Google sign-in identifies your account.</p><p><a style="color:inherit" href="/privacy.html">Privacy policy</a> and <a style="color:inherit" href="/terms.html">Terms of service</a></p>`;return}
  document.getElementById('app').innerHTML=view?details(view)+(m?'<p><button data-a="back">Cancel</button></p>':''):
  !m?`<div class="hero"><div class="big">Phones, listed fresh every day.</div><form><button data-a="mode" data-id="buyer" type="button">I want to buy</button><button data-a="mode" data-id="seller" type="button">I want to sell</button></form></div>`:
  (tab==='profile'?profile(m):m==='seller'?seller():buyer())+
